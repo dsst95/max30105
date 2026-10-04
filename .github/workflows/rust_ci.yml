@@ -32,6 +32,9 @@ jobs:
       - name: Lint
         run: cargo clippy --all-targets --all-features -- -D warnings
 
+      - name: Check for documentation
+        run: RUSTDOCFLAGS='--deny warnings' cargo doc --all-features
+
       - name: Run tests
         run: cargo test --verbose
 

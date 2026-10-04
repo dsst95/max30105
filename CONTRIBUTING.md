@@ -69,6 +69,7 @@ cargo fmt --all -- --check
 cargo build
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test
+RUSTDOCFLAGS='--deny warnings' cargo doc --all-feature
 ```
 
 Use `cargo fmt --all` to apply formatting if the formatting check reports changes. Tests run on the host; the existing driver tests use a mock I2C implementation, so they do not need physical hardware. If a change requires a real sensor or board to verify, note whether you performed that test and describe the setup. If you could not perform it, say so and report the host-side checks you did run.
