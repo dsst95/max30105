@@ -5,6 +5,8 @@ on:
     branches: [ "master" ]
   pull_request:
     branches: [ "master" ]
+  schedule:
+    - cron: "0 3 * * *"
 
 env:
   CARGO_TERM_COLOR: always
@@ -26,6 +28,12 @@ jobs:
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
 
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@cargo-deny
+
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@cargo-audit
+
       - name: Build
         run: cargo build --verbose
 
@@ -38,10 +46,18 @@ jobs:
       - name: Run tests
         run: cargo test --verbose
 
+      - name: Check dependency policies
+        run: cargo deny check
+
+      - name: Audit dependencies
+        run: cargo audit
+
       - name: Generate code coverage
+        if: github.event_name != 'schedule'
         run: cargo llvm-cov --all-features --workspace --lcov --output-path lcov.info
 
       - name: Upload coverage to Codecov
+        if: github.event_name != 'schedule'
         uses: codecov/codecov-action@v5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}

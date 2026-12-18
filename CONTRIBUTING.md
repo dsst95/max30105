@@ -9,12 +9,14 @@ Thanks for helping improve this MAX30105 driver. Issues, bug reports, documentat
 - Git, to clone the repository and create a branch.
 - Rust stable with Cargo. This crate uses the Rust 2024 edition, which requires Rust 1.85 or newer. The current stable toolchain is recommended.
 - The `rustfmt` and `clippy` Rust components, for formatting and lint checks.
+- `cargo-deny` and `cargo-audit` for dependency policy and vulnerability checks.
 
 Install Rust using [rustup](https://rustup.rs/). After installing it, install the stable toolchain and the components used by this project:
 
 ```sh
 rustup toolchain install stable --component rustfmt --component clippy
 rustup default stable
+cargo install cargo-deny cargo-audit
 ```
 
 Check that the tools are available:
@@ -24,6 +26,8 @@ rustc --version
 cargo --version
 cargo fmt --version
 cargo clippy --version
+cargo deny --version
+cargo audit --version
 ```
 
 No board-specific toolchain, cross-compilation target, or MAX30105 hardware is required to build and run the host-side checks. The driver is `no_std` outside tests and implements an async `embedded-hal` I2C interface; hardware testing is only needed to validate behavior on a real device.
@@ -69,7 +73,9 @@ cargo fmt --all -- --check
 cargo build
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test
-RUSTDOCFLAGS='--deny warnings' cargo doc --all-feature
+RUSTDOCFLAGS='--deny warnings' cargo doc --all-features
+cargo deny check
+cargo audit
 ```
 
 Use `cargo fmt --all` to apply formatting if the formatting check reports changes. Tests run on the host; the existing driver tests use a mock I2C implementation, so they do not need physical hardware. If a change requires a real sensor or board to verify, note whether you performed that test and describe the setup. If you could not perform it, say so and report the host-side checks you did run.

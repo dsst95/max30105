@@ -2,7 +2,7 @@
 name = "max30105"
 version = "0.1.0"
 edition = "2024"
-license = "GNU General Public License v3.0"
+license = "GPL-3.0-or-later"
 authors = ["Dennis Stumm"]
 description = "Driver for the MAX30105 pulse oximeter and heart-rate sensor"
 readme = "README.md"
