@@ -59,7 +59,7 @@ impl ReadWriteRegister for FIFODataRegister {}
 impl FIFOConfigurationRegister {
   const SAMPLE_AVERAGING_POS: u8 = 5;
   const ROLLOVER_ENABLE_POS: u8 = 4;
-  const FIFO_ALMOST_FULL_MASK: u8 = 0b0000_1111;
+  const FIFO_ALMOST_FULL_MASK: u8 = 0x0F;
 
   pub(crate) async fn set_almost_full_samples<I2C: i2c::I2c>(
     i2c: &mut I2C,

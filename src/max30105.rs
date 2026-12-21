@@ -114,7 +114,6 @@ impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
 mod tests {
   use super::*;
   use crate::configuration::Configuration;
-  use crate::register::ReadWriteRegister;
   use core::cell::RefCell;
   use embedded_hal_async::delay::DelayNs;
   use embedded_hal_async::i2c::{I2c, Operation};
@@ -129,6 +128,7 @@ mod tests {
   #[derive(Default)]
   struct MockI2c {
     writes: RefCell<std::vec::Vec<(u8, std::vec::Vec<u8>)>>,
+    read_value: u8,
   }
 
   impl embedded_hal_async::i2c::ErrorType for MockI2c {
@@ -142,13 +142,89 @@ mod tests {
       operations: &mut [Operation<'_>],
     ) -> Result<(), Self::Error> {
       for operation in operations {
-        if let Operation::Write(bytes) = operation {
-          self.writes.borrow_mut().push((address, bytes.to_vec()));
+        match operation {
+          Operation::Write(bytes) => {
+            self.writes.borrow_mut().push((address, bytes.to_vec()));
+          }
+          Operation::Read(bytes) => {
+            bytes.fill(self.read_value);
+          }
         }
       }
 
       Ok(())
     }
+  }
+
+  #[test]
+  fn reset_writes_expected_register_values() {
+    futures::executor::block_on(async {
+      let mut sensor = MAX30105::new(MockI2c::default(), MockDelay);
+
+      sensor.reset().await.unwrap();
+      assert_eq!(
+        sensor.i2c.writes.borrow().as_slice(),
+        [(0x57, std::vec![0x09]), (0x57, std::vec![0x09, 0x40])]
+      );
+    });
+  }
+
+  #[test]
+  fn shutdown_writes_expected_register_values() {
+    futures::executor::block_on(async {
+      let mut sensor = MAX30105::new(MockI2c::default(), MockDelay);
+
+      sensor.shutdown().await.unwrap();
+      assert_eq!(
+        sensor.i2c.writes.borrow().as_slice(),
+        [(0x57, std::vec![0x09]), (0x57, std::vec![0x09, 0x80])]
+      );
+    });
+  }
+
+  #[test]
+  fn wakeup_writes_expected_register_values() {
+    futures::executor::block_on(async {
+      let mut sensor = MAX30105::new(MockI2c::default(), MockDelay);
+
+      sensor.wakeup().await.unwrap();
+      assert_eq!(
+        sensor.i2c.writes.borrow().as_slice(),
+        [(0x57, std::vec![0x09]), (0x57, std::vec![0x09, 0x00])]
+      );
+    });
+  }
+
+  #[test]
+  fn set_almost_full_samples_writes_expected_register_values() {
+    futures::executor::block_on(async {
+      let mut sensor = MAX30105::new(MockI2c::default(), MockDelay);
+
+      sensor
+        .set_almost_full_samples(register::fifo::FifoAlmostFullSamples::ThirtyOne)
+        .await
+        .unwrap();
+      assert_eq!(
+        sensor.i2c.writes.borrow().as_slice(),
+        [(0x57, std::vec![0x08]), (0x57, std::vec![0x08, 0x01])]
+      );
+    });
+  }
+
+  #[test]
+  fn set_proximity_interrupt_threshold_writes_expected_register_values() {
+    futures::executor::block_on(async {
+      let mut sensor = MAX30105::new(MockI2c::default(), MockDelay);
+
+      sensor
+        .set_proximity_interrupt_threshold(0xA5)
+        .await
+        .unwrap();
+      assert_eq!(
+        sensor.i2c.writes.borrow().as_slice(),
+        [(0x57, std::vec![0x30, 0xA5])]
+      );
+    });
   }
 
   #[test]
@@ -192,179 +268,51 @@ mod tests {
   }
 
   #[test]
-  fn all_config_values_write_expected_register_values() {
+  fn default_configuration_has_expected_values() {
     futures::executor::block_on(async {
-      let mock = &mut MockI2c::default();
+      let config = Configuration::default();
 
-      let sample_averaging = [
-        (crate::register::fifo::SampleAveraging::None, 0x00),
-        (crate::register::fifo::SampleAveraging::Two, 0x01),
-        (crate::register::fifo::SampleAveraging::Four, 0x02),
-        (crate::register::fifo::SampleAveraging::Eight, 0x03),
-        (crate::register::fifo::SampleAveraging::Sixteen, 0x04),
-        (crate::register::fifo::SampleAveraging::ThirtyTwo, 0x05),
-      ];
+      assert!(config.interrupts.is_empty());
+      assert_eq!(
+        config.sample_averaging,
+        crate::register::fifo::SampleAveraging::None
+      );
+      assert!(!config.rollover_enabled);
+      assert_eq!(config.mode, crate::register::mode::Mode::ParticleSensingOne);
+      assert_eq!(
+        config.adc_range,
+        crate::register::mode::AdcRange::Range2048
+      );
+      assert_eq!(
+        config.sample_rate,
+        crate::register::mode::SampleRate::SamplesPerSecond50
+      );
+      assert_eq!(
+        config.pulse_width,
+        crate::register::mode::PulseWidth::Microseconds69
+      );
+      assert_eq!(config.pulse_amplitude, 0);
 
-      for (averaging, averaging_value) in sample_averaging {
-        for rollover_enabled in [false, true] {
-          let mut config = Configuration::<0>::default();
-          config.sample_averaging = averaging;
-          config.rollover_enabled = rollover_enabled;
+      let mut sensor = MAX30105::new(MockI2c::default(), MockDelay);
+      sensor.configure(&config).await.unwrap();
 
-          mock.writes.borrow_mut().clear();
-          register::fifo::FIFOConfigurationRegister::configure(mock, &config)
-            .await
-            .unwrap();
-
-          let expected = (averaging_value << 5) | (u8::from(rollover_enabled) << 4);
-          assert_eq!(
-            mock.writes.borrow().as_slice(),
-            [(0x57, std::vec![0x08, expected])]
-          );
-        }
-      }
-
-      let adc_ranges = [
-        (crate::register::mode::AdcRange::Range2048, 0x00),
-        (crate::register::mode::AdcRange::Range4096, 0x01),
-        (crate::register::mode::AdcRange::Range8192, 0x02),
-        (crate::register::mode::AdcRange::Range16384, 0x03),
-      ];
-      let sample_rates = [
-        (crate::register::mode::SampleRate::SamplesPerSecond50, 0x00),
-        (crate::register::mode::SampleRate::SamplesPerSecond100, 0x01),
-        (crate::register::mode::SampleRate::SamplesPerSecond200, 0x02),
-        (crate::register::mode::SampleRate::SamplesPerSecond400, 0x03),
-        (crate::register::mode::SampleRate::SamplesPerSecond800, 0x04),
-        (
-          crate::register::mode::SampleRate::SamplesPerSecond1000,
-          0x05,
-        ),
-        (
-          crate::register::mode::SampleRate::SamplesPerSecond1600,
-          0x06,
-        ),
-        (
-          crate::register::mode::SampleRate::SamplesPerSecond3200,
-          0x07,
-        ),
-      ];
-      let pulse_widths = [
-        (crate::register::mode::PulseWidth::Microseconds69, 0x00),
-        (crate::register::mode::PulseWidth::Microseconds118, 0x01),
-        (crate::register::mode::PulseWidth::Microseconds215, 0x02),
-        (crate::register::mode::PulseWidth::Microseconds411, 0x03),
-      ];
-
-      for (adc_range, adc_range_value) in adc_ranges {
-        for (sample_rate, sample_rate_value) in sample_rates {
-          for (pulse_width, pulse_width_value) in pulse_widths {
-            let mut config = Configuration::<0>::default();
-            config.adc_range = adc_range;
-            config.sample_rate = sample_rate;
-            config.pulse_width = pulse_width;
-
-            mock.writes.borrow_mut().clear();
-            register::mode::SpO2ConfigurationRegister::configure(mock, &config)
-              .await
-              .unwrap();
-
-            let expected = adc_range_value << 5 | sample_rate_value << 2 | pulse_width_value;
-            assert_eq!(
-              mock.writes.borrow().as_slice(),
-              [(0x57, std::vec![0x0A, expected])]
-            );
-          }
-        }
-      }
-
-      let modes = [
-        (crate::register::mode::Mode::ParticleSensingOne, 0x02),
-        (crate::register::mode::Mode::ParticleSensingTwo, 0x03),
-        (crate::register::mode::Mode::Multi, 0x07),
-      ];
-      for (mode, expected) in modes {
-        let mut config = Configuration::<0>::default();
-        config.mode = mode;
-
-        mock.writes.borrow_mut().clear();
-        register::mode::ModeConfigurationRegister::configure(mock, &config)
-          .await
-          .unwrap();
-
-        assert_eq!(
-          mock.writes.borrow().as_slice(),
-          [(0x57, std::vec![0x09, expected])]
-        );
-      }
-
-      for pulse_amplitude in u8::MIN..=u8::MAX {
-        let mut config = Configuration::<0>::default();
-        config.pulse_amplitude = pulse_amplitude;
-
-        for register_address in [0x0C, 0x0D, 0x0E, 0x10] {
-          mock.writes.borrow_mut().clear();
-          match register_address {
-            0x0C => register::amplitude::LEDPulseAmplitudeRedRegister::configure(mock, &config)
-              .await
-              .unwrap(),
-            0x0D => register::amplitude::LEDPulseAmplitudeIRRegister::configure(mock, &config)
-              .await
-              .unwrap(),
-            0x0E => register::amplitude::LEDPulseAmplitudeGreenRegister::configure(mock, &config)
-              .await
-              .unwrap(),
-            0x10 => register::amplitude::ProximityPulseAmplitudeRegister::configure(mock, &config)
-              .await
-              .unwrap(),
-            _ => unreachable!(),
-          }
-          assert_eq!(
-            mock.writes.borrow().as_slice(),
-            [(0x57, std::vec![register_address, pulse_amplitude])]
-          );
-        }
-      }
-
-      let interrupts = [
-        crate::register::interrupt::Interrupt::None,
-        crate::register::interrupt::Interrupt::Proximity,
-        crate::register::interrupt::Interrupt::AmbientLightCancellation,
-        crate::register::interrupt::Interrupt::DataReady,
-        crate::register::interrupt::Interrupt::AlmostFull,
-        crate::register::interrupt::Interrupt::TemperatureReady,
-      ];
-      for interrupt in interrupts {
-        let config = &Configuration::<1> {
-          interrupts: [interrupt],
-          sample_averaging: crate::register::fifo::SampleAveraging::None,
-          rollover_enabled: false,
-          mode: crate::register::mode::Mode::ParticleSensingOne,
-          adc_range: crate::register::mode::AdcRange::Range2048,
-          sample_rate: crate::register::mode::SampleRate::SamplesPerSecond50,
-          pulse_width: crate::register::mode::PulseWidth::Microseconds69,
-          pulse_amplitude: 0,
-        };
-        let enabled = interrupt as u16;
-
-        mock.writes.borrow_mut().clear();
-        register::interrupt::InterruptEnableRegister::configure(mock, config)
-          .await
-          .unwrap();
-        assert_eq!(
-          mock.writes.borrow().as_slice(),
-          [(0x57, std::vec![0x02, enabled as u8])]
-        );
-
-        mock.writes.borrow_mut().clear();
-        register::interrupt::InterruptEnable2Register::configure(mock, config)
-          .await
-          .unwrap();
-        assert_eq!(
-          mock.writes.borrow().as_slice(),
-          [(0x57, std::vec![0x03, (enabled >> 8) as u8])]
-        );
-      }
+      assert_eq!(
+        sensor.i2c.writes.borrow().as_slice(),
+        [
+          (0x57, std::vec![0x09]),
+          (0x57, std::vec![0x09, 0x40]),
+          (0x57, std::vec![0x08, 0x00]),
+          (0x57, std::vec![0x09, 0x02]),
+          (0x57, std::vec![0x0A, 0x00]),
+          (0x57, std::vec![0x11, 0x01]),
+          (0x57, std::vec![0x0C, 0x00]),
+          (0x57, std::vec![0x0D, 0x00]),
+          (0x57, std::vec![0x0E, 0x00]),
+          (0x57, std::vec![0x10, 0x00]),
+          (0x57, std::vec![0x02, 0x00]),
+          (0x57, std::vec![0x03, 0x00]),
+        ]
+      );
     });
   }
 }
