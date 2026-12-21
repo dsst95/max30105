@@ -54,7 +54,7 @@ impl ModeConfigurationRegister {
   /// # Errors
   ///
   /// Returns an I2C error if the reset request write fails.
-  pub async fn reset<I2C: I2c, Delay: DelayNs>(
+  pub(crate) async fn reset<I2C: I2c, Delay: DelayNs>(
     i2c: &mut I2C,
     delay: &mut Delay,
   ) -> Result<(), I2C::Error> {
@@ -69,7 +69,7 @@ impl ModeConfigurationRegister {
   /// # Errors
   ///
   /// Returns an I2C error if the shutdown register write fails.
-  pub async fn shutdown<I2C: I2c>(i2c: &mut I2C) -> Result<(), I2C::Error> {
+  pub(crate) async fn shutdown<I2C: I2c>(i2c: &mut I2C) -> Result<(), I2C::Error> {
     Self::write_at_field(
       i2c,
       Self::SHUTDOWN_MASK,
@@ -84,7 +84,7 @@ impl ModeConfigurationRegister {
   /// # Errors
   ///
   /// Returns an I2C error if the wake-up register write fails.
-  pub async fn wakeup<I2C: I2c>(i2c: &mut I2C) -> Result<(), I2C::Error> {
+  pub(crate) async fn wakeup<I2C: I2c>(i2c: &mut I2C) -> Result<(), I2C::Error> {
     Self::write_at_field(i2c, Self::SHUTDOWN_MASK, Self::SHUTDOWN_POSITION, LOW_VALUE).await
   }
 }
@@ -132,11 +132,7 @@ impl ReadWriteRegister for MultiLEDModeControlRegister {
       )
       .await
     } else if config.mode == Mode::ParticleSensingOne {
-      Self::write(
-        i2c,
-        (SlotLedMode::Red as u8) << Self::SLOT1_POS,
-      )
-      .await
+      Self::write(i2c, (SlotLedMode::Red as u8) << Self::SLOT1_POS).await
     } else {
       Ok(())
     }
@@ -170,11 +166,33 @@ impl Register for RevisionIDRegister {
 
 impl ReadableRegister for RevisionIDRegister {}
 
+impl RevisionIDRegister {
+  /// Reads the sensor revision ID.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if the revision ID register read fails.
+  pub(crate) async fn read_revision_id<I2C: I2c>(i2c: &mut I2C) -> Result<u8, I2C::Error> {
+    Self::read(i2c).await
+  }
+}
+
 impl Register for PartIDRegister {
   const ADDRESS: u8 = 0xFF;
 }
 
 impl ReadableRegister for PartIDRegister {}
+
+impl PartIDRegister {
+  /// Reads the sensor part ID.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if the part ID register read fails.
+  pub(crate) async fn read_part_id<I2C: I2c>(i2c: &mut I2C) -> Result<u8, I2C::Error> {
+    Self::read(i2c).await
+  }
+}
 
 /// Sensor operating mode.
 #[repr(u8)]

@@ -84,6 +84,11 @@ impl FIFOConfigurationRegister {
   const ROLLOVER_ENABLE_POS: u8 = 4;
   const FIFO_ALMOST_FULL_MASK: u8 = 0x0F;
 
+  /// Sets the number of remaining FIFO samples that triggers an almost-full interrupt.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if the FIFO configuration register read or write fails.
   pub(crate) async fn set_almost_full_samples<I2C: i2c::I2c>(
     i2c: &mut I2C,
     samples: FifoAlmostFullSamples,

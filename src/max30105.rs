@@ -3,6 +3,28 @@
 use crate::{configuration::Configuration, register, register::ReadWriteRegister};
 use embedded_hal_async::{delay::DelayNs, i2c::I2c};
 
+/// Errors returned by the MAX30105 driver.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error<E> {
+  /// An I2C transaction failed.
+  I2c(E),
+
+  /// The connected device reported an unexpected part ID.
+  WrongPartId {
+    /// The expected part ID.
+    expected: u8,
+
+    /// The part ID reported by the device.
+    actual: u8,
+  },
+}
+
+impl<E> From<E> for Error<E> {
+  fn from(error: E) -> Self {
+    Self::I2c(error)
+  }
+}
+
 /// Async driver for a MAX30105 sensor.
 ///
 /// The driver owns the I2C bus and delay provider used for sensor
@@ -10,15 +32,23 @@ use embedded_hal_async::{delay::DelayNs, i2c::I2c};
 pub struct MAX30105<I2C: I2c, Delay: DelayNs> {
   pub(crate) i2c: I2C,
   delay: Delay,
+  revision_id: Option<u8>,
 }
 
 impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
+  /// The expected part ID for the MAX30105 sensor.
+  const PART_ID: u8 = 0x15;
+
   /// Creates a new instance of the MAX30105 sensor driver.
   ///
   /// `i2c` is the sensor bus and `delay` is used for operations that require
   /// a timed wait.
   pub fn new(i2c: I2C, delay: Delay) -> Self {
-    MAX30105 { i2c, delay }
+    MAX30105 {
+      i2c,
+      delay,
+      revision_id: None,
+    }
   }
 
   /// Applies a sensor configuration.
@@ -31,7 +61,19 @@ impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
   pub async fn configure<const N: usize>(
     &mut self,
     config: &Configuration<N>,
-  ) -> Result<(), I2C::Error> {
+  ) -> Result<(), Error<I2C::Error>> {
+    let part_id = register::mode::PartIDRegister::read_part_id(&mut self.i2c).await?;
+
+    if Self::PART_ID != part_id {
+      return Err(Error::WrongPartId {
+        expected: Self::PART_ID,
+        actual: part_id,
+      });
+    }
+
+    self.revision_id =
+      Some(register::mode::RevisionIDRegister::read_revision_id(&mut self.i2c).await?);
+
     self.reset().await?;
 
     register::fifo::FIFOConfigurationRegister::configure(&mut self.i2c, config).await?;
@@ -109,6 +151,13 @@ impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
     )
     .await
   }
+
+  /// Returns the revision ID of the connected sensor, if available.
+  ///
+  /// The revision ID is read during the `configure` method and stored for later retrieval.
+  pub fn get_revision_id(&self) -> Option<u8> {
+    self.revision_id
+  }
 }
 
 #[cfg(test)]
@@ -126,10 +175,26 @@ mod tests {
     async fn delay_ns(&mut self, _ns: u32) {}
   }
 
-  #[derive(Default)]
   struct MockI2c {
     writes: RefCell<std::vec::Vec<(u8, std::vec::Vec<u8>)>>,
+    reads: RefCell<std::vec::Vec<(u8, u8)>>,
     read_value: u8,
+    part_id: u8,
+    revision_id: u8,
+    pending_read_register: Option<u8>,
+  }
+
+  impl Default for MockI2c {
+    fn default() -> Self {
+      Self {
+        writes: RefCell::default(),
+        reads: RefCell::default(),
+        read_value: 0,
+        part_id: 0x15,
+        revision_id: 0x03,
+        pending_read_register: None,
+      }
+    }
   }
 
   impl embedded_hal_async::i2c::ErrorType for MockI2c {
@@ -145,9 +210,21 @@ mod tests {
       for operation in operations {
         match operation {
           Operation::Write(bytes) => {
-            self.writes.borrow_mut().push((address, bytes.to_vec()));
+            if bytes.len() == 1 {
+              self.pending_read_register = Some(bytes[0]);
+              self.read_value = match bytes[0] {
+                0xFF => self.part_id,
+                0xFE => self.revision_id,
+                _ => 0,
+              };
+            } else {
+              self.writes.borrow_mut().push((address, bytes.to_vec()));
+            }
           }
           Operation::Read(bytes) => {
+            if let Some(register) = self.pending_read_register.take() {
+              self.reads.borrow_mut().push((address, register));
+            }
             bytes.fill(self.read_value);
           }
         }
@@ -165,8 +242,9 @@ mod tests {
       sensor.reset().await.unwrap();
       assert_eq!(
         sensor.i2c.writes.borrow().as_slice(),
-        [(0x57, std::vec![0x09]), (0x57, std::vec![0x09, 0x40])]
+        [(0x57, std::vec![0x09, 0x40])]
       );
+      assert_eq!(sensor.i2c.reads.borrow().as_slice(), [(0x57, 0x09)]);
     });
   }
 
@@ -178,8 +256,9 @@ mod tests {
       sensor.shutdown().await.unwrap();
       assert_eq!(
         sensor.i2c.writes.borrow().as_slice(),
-        [(0x57, std::vec![0x09]), (0x57, std::vec![0x09, 0x80])]
+        [(0x57, std::vec![0x09, 0x80])]
       );
+      assert_eq!(sensor.i2c.reads.borrow().as_slice(), [(0x57, 0x09)]);
     });
   }
 
@@ -191,8 +270,9 @@ mod tests {
       sensor.wakeup().await.unwrap();
       assert_eq!(
         sensor.i2c.writes.borrow().as_slice(),
-        [(0x57, std::vec![0x09]), (0x57, std::vec![0x09, 0x00])]
+        [(0x57, std::vec![0x09, 0x00])]
       );
+      assert_eq!(sensor.i2c.reads.borrow().as_slice(), [(0x57, 0x09)]);
     });
   }
 
@@ -207,8 +287,9 @@ mod tests {
         .unwrap();
       assert_eq!(
         sensor.i2c.writes.borrow().as_slice(),
-        [(0x57, std::vec![0x08]), (0x57, std::vec![0x08, 0x01])]
+        [(0x57, std::vec![0x08, 0x01])]
       );
+      assert_eq!(sensor.i2c.reads.borrow().as_slice(), [(0x57, 0x08)]);
     });
   }
 
@@ -250,7 +331,6 @@ mod tests {
 
     let writes = sensor.i2c.writes.borrow().clone();
     let expected = std::vec![
-      (0x57, std::vec![0x09]),
       (0x57, std::vec![0x09, 0x40]),
       (0x57, std::vec![0x08, 0x50]),
       (0x57, std::vec![0x09, 0x07]),
@@ -269,6 +349,56 @@ mod tests {
     ];
 
     assert_eq!(writes, expected);
+    assert_eq!(
+      sensor.i2c.reads.borrow().as_slice(),
+      [(0x57, 0xFF), (0x57, 0xFE), (0x57, 0x09)]
+    );
+  }
+
+  #[test]
+  fn revision_id_is_unavailable_before_configuration() {
+    let sensor = MAX30105::new(MockI2c::default(), MockDelay);
+
+    assert_eq!(sensor.get_revision_id(), None);
+  }
+
+  #[test]
+  fn revision_id_is_available_after_configuration() {
+    let mut sensor = MAX30105::new(
+      MockI2c {
+        revision_id: 0xA5,
+        ..MockI2c::default()
+      },
+      MockDelay,
+    );
+    let config = Configuration::default();
+
+    futures::executor::block_on(sensor.configure(&config)).unwrap();
+
+    assert_eq!(sensor.get_revision_id(), Some(0xA5));
+  }
+
+  #[test]
+  fn configure_rejects_wrong_part_id() {
+    let mut sensor = MAX30105::new(
+      MockI2c {
+        part_id: 0x14,
+        ..MockI2c::default()
+      },
+      MockDelay,
+    );
+    let config = Configuration::default();
+
+    let result = futures::executor::block_on(sensor.configure(&config));
+
+    assert_eq!(
+      result,
+      Err(Error::WrongPartId {
+        expected: 0x15,
+        actual: 0x14,
+      })
+    );
+    assert_eq!(sensor.i2c.reads.borrow().as_slice(), [(0x57, 0xFF)]);
   }
 
   #[test]
@@ -283,10 +413,7 @@ mod tests {
       );
       assert!(!config.rollover_enabled);
       assert_eq!(config.mode, crate::register::mode::Mode::ParticleSensingOne);
-      assert_eq!(
-        config.adc_range,
-        crate::register::mode::AdcRange::Range2048
-      );
+      assert_eq!(config.adc_range, crate::register::mode::AdcRange::Range2048);
       assert_eq!(
         config.sample_rate,
         crate::register::mode::SampleRate::SamplesPerSecond50
@@ -303,7 +430,6 @@ mod tests {
       assert_eq!(
         sensor.i2c.writes.borrow().as_slice(),
         [
-          (0x57, std::vec![0x09]),
           (0x57, std::vec![0x09, 0x40]),
           (0x57, std::vec![0x08, 0x00]),
           (0x57, std::vec![0x09, 0x02]),
@@ -319,6 +445,10 @@ mod tests {
           (0x57, std::vec![0x05, 0x00]),
           (0x57, std::vec![0x06, 0x00]),
         ]
+      );
+      assert_eq!(
+        sensor.i2c.reads.borrow().as_slice(),
+        [(0x57, 0xFF), (0x57, 0xFE), (0x57, 0x09)]
       );
     });
   }
