@@ -34,9 +34,6 @@ impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
   ) -> Result<(), I2C::Error> {
     self.reset().await?;
 
-    register::fifo::FIFOWritePointerRegister::configure(&mut self.i2c, config).await?;
-    register::fifo::FIFOOverflowCounterRegister::configure(&mut self.i2c, config).await?;
-    register::fifo::FIFOReadPointerRegister::configure(&mut self.i2c, config).await?;
     register::fifo::FIFOConfigurationRegister::configure(&mut self.i2c, config).await?;
     register::mode::ModeConfigurationRegister::configure(&mut self.i2c, config).await?;
     register::mode::SpO2ConfigurationRegister::configure(&mut self.i2c, config).await?;
@@ -50,6 +47,10 @@ impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
     register::amplitude::ProximityPulseAmplitudeRegister::configure(&mut self.i2c, config).await?;
     register::interrupt::InterruptEnableRegister::configure(&mut self.i2c, config).await?;
     register::interrupt::InterruptEnable2Register::configure(&mut self.i2c, config).await?;
+
+    register::fifo::FIFOWritePointerRegister::configure(&mut self.i2c, config).await?;
+    register::fifo::FIFOOverflowCounterRegister::configure(&mut self.i2c, config).await?;
+    register::fifo::FIFOReadPointerRegister::configure(&mut self.i2c, config).await?;
 
     Ok(())
   }
@@ -262,6 +263,9 @@ mod tests {
       (0x57, std::vec![0x10, 0x23]),
       (0x57, std::vec![0x02, 0xC0]),
       (0x57, std::vec![0x03, 0x02]),
+      (0x57, std::vec![0x04, 0x00]),
+      (0x57, std::vec![0x05, 0x00]),
+      (0x57, std::vec![0x06, 0x00]),
     ];
 
     assert_eq!(writes, expected);
@@ -311,6 +315,9 @@ mod tests {
           (0x57, std::vec![0x10, 0x00]),
           (0x57, std::vec![0x02, 0x00]),
           (0x57, std::vec![0x03, 0x00]),
+          (0x57, std::vec![0x04, 0x00]),
+          (0x57, std::vec![0x05, 0x00]),
+          (0x57, std::vec![0x06, 0x00]),
         ]
       );
     });

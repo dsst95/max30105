@@ -6,7 +6,9 @@
 use embedded_hal_async::i2c::{self};
 
 use crate::configuration::Configuration;
-use crate::register::{HIGH_VALUE, LOW_VALUE, ReadWriteRegister, ReadableRegister, Register, WritableRegister};
+use crate::register::{
+  HIGH_VALUE, LOW_VALUE, ReadWriteRegister, ReadableRegister, Register, WritableRegister,
+};
 
 /// FIFO write-pointer register pointing to the location where the next sample will be written.
 pub(crate) struct FIFOWritePointerRegister;
@@ -36,19 +38,40 @@ impl Register for FIFOWritePointerRegister {
   const ADDRESS: u8 = 0x04;
 }
 
-impl ReadWriteRegister for FIFOWritePointerRegister {}
+impl ReadWriteRegister for FIFOWritePointerRegister {
+  async fn configure<I2C: i2c::I2c, const N: usize>(
+    _i2c: &mut I2C,
+    _config: &Configuration<N>,
+  ) -> Result<(), I2C::Error> {
+    Self::write(_i2c, 0).await
+  }
+}
 
 impl Register for FIFOOverflowCounterRegister {
   const ADDRESS: u8 = 0x05;
 }
 
-impl ReadWriteRegister for FIFOOverflowCounterRegister {}
+impl ReadWriteRegister for FIFOOverflowCounterRegister {
+  async fn configure<I2C: i2c::I2c, const N: usize>(
+    _i2c: &mut I2C,
+    _config: &Configuration<N>,
+  ) -> Result<(), I2C::Error> {
+    Self::write(_i2c, 0).await
+  }
+}
 
 impl Register for FIFOReadPointerRegister {
   const ADDRESS: u8 = 0x06;
 }
 
-impl ReadWriteRegister for FIFOReadPointerRegister {}
+impl ReadWriteRegister for FIFOReadPointerRegister {
+  async fn configure<I2C: i2c::I2c, const N: usize>(
+    _i2c: &mut I2C,
+    _config: &Configuration<N>,
+  ) -> Result<(), I2C::Error> {
+    Self::write(_i2c, 0).await
+  }
+}
 
 impl Register for FIFODataRegister {
   const ADDRESS: u8 = 0x07;
@@ -66,7 +89,8 @@ impl FIFOConfigurationRegister {
     samples: FifoAlmostFullSamples,
   ) -> Result<(), I2C::Error> {
     let mut config = Self::read(i2c).await?;
-    config = (config & !Self::FIFO_ALMOST_FULL_MASK) | (samples as u8 & Self::FIFO_ALMOST_FULL_MASK);
+    config =
+      (config & !Self::FIFO_ALMOST_FULL_MASK) | (samples as u8 & Self::FIFO_ALMOST_FULL_MASK);
     Self::write(i2c, config).await
   }
 }
@@ -81,7 +105,11 @@ impl ReadWriteRegister for FIFOConfigurationRegister {
     config: &Configuration<N>,
   ) -> Result<(), I2C::Error> {
     let fifo_config = (config.sample_averaging as u8) << Self::SAMPLE_AVERAGING_POS
-      | (if config.rollover_enabled { HIGH_VALUE } else { LOW_VALUE }) << Self::ROLLOVER_ENABLE_POS;
+      | (if config.rollover_enabled {
+        HIGH_VALUE
+      } else {
+        LOW_VALUE
+      }) << Self::ROLLOVER_ENABLE_POS;
     Self::write(i2c, fifo_config).await
   }
 }
