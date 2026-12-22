@@ -164,6 +164,52 @@ impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
     .await
   }
 
+  /// Sets the red LED pulse amplitude.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if the red LED amplitude register write fails.
+  pub async fn set_red_led_pulse_amplitude(&mut self, amplitude: u8) -> Result<(), I2C::Error> {
+    register::amplitude::LEDPulseAmplitudeRedRegister::set_pulse_amplitude(&mut self.i2c, amplitude)
+      .await
+  }
+
+  /// Sets the infrared LED pulse amplitude.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if the infrared LED amplitude register write fails.
+  pub async fn set_ir_led_pulse_amplitude(&mut self, amplitude: u8) -> Result<(), I2C::Error> {
+    register::amplitude::LEDPulseAmplitudeIRRegister::set_pulse_amplitude(&mut self.i2c, amplitude)
+      .await
+  }
+
+  /// Sets the green LED pulse amplitude.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if the green LED amplitude register write fails.
+  pub async fn set_green_led_pulse_amplitude(&mut self, amplitude: u8) -> Result<(), I2C::Error> {
+    register::amplitude::LEDPulseAmplitudeGreenRegister::set_pulse_amplitude(
+      &mut self.i2c,
+      amplitude,
+    )
+    .await
+  }
+
+  /// Sets the proximity-mode LED pulse amplitude.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if the proximity amplitude register write fails.
+  pub async fn set_proximity_pulse_amplitude(&mut self, amplitude: u8) -> Result<(), I2C::Error> {
+    register::amplitude::ProximityPulseAmplitudeRegister::set_pulse_amplitude(
+      &mut self.i2c,
+      amplitude,
+    )
+    .await
+  }
+
   /// Returns the revision ID of the connected sensor, if available.
   ///
   /// The revision ID is read during the [`configure`](Self::configure) method and stored for later retrieval.
@@ -348,6 +394,28 @@ mod tests {
       assert_eq!(
         sensor.i2c.writes.borrow().as_slice(),
         [(0x57, std::vec![0x30, 0xA5])]
+      );
+    });
+  }
+
+  #[test]
+  fn set_led_pulse_amplitudes_write_expected_register_values() {
+    futures::executor::block_on(async {
+      let mut sensor = MAX30105::new(MockI2c::default(), MockDelay);
+
+      sensor.set_red_led_pulse_amplitude(0x11).await.unwrap();
+      sensor.set_ir_led_pulse_amplitude(0x22).await.unwrap();
+      sensor.set_green_led_pulse_amplitude(0x33).await.unwrap();
+      sensor.set_proximity_pulse_amplitude(0x44).await.unwrap();
+
+      assert_eq!(
+        sensor.i2c.writes.borrow().as_slice(),
+        [
+          (0x57, std::vec![0x0C, 0x11]),
+          (0x57, std::vec![0x0D, 0x22]),
+          (0x57, std::vec![0x0E, 0x33]),
+          (0x57, std::vec![0x10, 0x44]),
+        ]
       );
     });
   }

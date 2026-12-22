@@ -12,14 +12,70 @@ use crate::register::{ReadWriteRegister, Register, WritableRegister};
 /// Red LED pulse-amplitude register.
 pub(crate) struct LEDPulseAmplitudeRedRegister;
 
+impl LEDPulseAmplitudeRedRegister {
+  /// Sets the red LED pulse amplitude.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if the write fails.
+  pub(crate) async fn set_pulse_amplitude<I2C: I2c>(
+    i2c: &mut I2C,
+    amplitude: u8,
+  ) -> Result<(), I2C::Error> {
+    Self::write(i2c, amplitude).await
+  }
+}
+
 /// Infrared LED pulse-amplitude register.
 pub(crate) struct LEDPulseAmplitudeIRRegister;
+
+impl LEDPulseAmplitudeIRRegister {
+  /// Sets the infrared LED pulse amplitude.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if the write fails.
+  pub(crate) async fn set_pulse_amplitude<I2C: I2c>(
+    i2c: &mut I2C,
+    amplitude: u8,
+  ) -> Result<(), I2C::Error> {
+    Self::write(i2c, amplitude).await
+  }
+}
 
 /// Green LED pulse-amplitude register.
 pub(crate) struct LEDPulseAmplitudeGreenRegister;
 
+impl LEDPulseAmplitudeGreenRegister {
+  /// Sets the green LED pulse amplitude.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if the write fails.
+  pub(crate) async fn set_pulse_amplitude<I2C: I2c>(
+    i2c: &mut I2C,
+    amplitude: u8,
+  ) -> Result<(), I2C::Error> {
+    Self::write(i2c, amplitude).await
+  }
+}
+
 /// Proximity-mode LED pulse-amplitude register.
 pub(crate) struct ProximityPulseAmplitudeRegister;
+
+impl ProximityPulseAmplitudeRegister {
+  /// Sets the proximity-mode LED pulse amplitude.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if the write fails.
+  pub(crate) async fn set_pulse_amplitude<I2C: I2c>(
+    i2c: &mut I2C,
+    amplitude: u8,
+  ) -> Result<(), I2C::Error> {
+    Self::write(i2c, amplitude).await
+  }
+}
 
 impl Register for LEDPulseAmplitudeRedRegister {
   const ADDRESS: u8 = 0x0C;
