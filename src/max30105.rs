@@ -1,6 +1,9 @@
 //! MAX30105 sensor driver.
 
-use crate::{configuration::Configuration, register, register::ReadWriteRegister};
+use crate::{
+  configuration::Configuration,
+  register::{self, ReadWriteRegister, interrupt::InterruptStatus},
+};
 use embedded_hal_async::{delay::DelayNs, i2c::I2c};
 
 /// Errors returned by the MAX30105 driver.
@@ -33,6 +36,7 @@ pub struct MAX30105<I2C: I2c, Delay: DelayNs> {
   pub(crate) i2c: I2C,
   delay: Delay,
   revision_id: Option<u8>,
+  status: InterruptStatus,
 }
 
 impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
@@ -48,6 +52,14 @@ impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
       i2c,
       delay,
       revision_id: None,
+      status: InterruptStatus {
+        is_power_ready: false,
+        is_proximity_reached: false,
+        is_ambient_light_cancellation_overflowed: false,
+        is_data_ready: false,
+        is_almost_full: false,
+        is_temperature_ready: false,
+      },
     }
   }
 
@@ -154,9 +166,34 @@ impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
 
   /// Returns the revision ID of the connected sensor, if available.
   ///
-  /// The revision ID is read during the `configure` method and stored for later retrieval.
+  /// The revision ID is read during the [`configure`](Self::configure) method and stored for later retrieval.
   pub fn get_revision_id(&self) -> Option<u8> {
     self.revision_id
+  }
+
+  /// Reads and returns the current interrupt status flags.
+  ///
+  /// The status is read from both interrupt status registers and cached in the
+  /// driver until the next call.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if reading either interrupt status register fails.
+  pub async fn get_interrupts_updated(&mut self) -> Result<&InterruptStatus, I2C::Error> {
+    register::interrupt::InterruptStatusRegister::get_interrupts(&mut self.i2c, &mut self.status)
+      .await?;
+
+    register::interrupt::InterruptStatus2Register::get_interrupts(&mut self.i2c, &mut self.status)
+      .await?;
+
+    Ok(&self.status)
+  }
+
+  /// Returns the cached interrupt status flags.
+  ///
+  /// To get the most up-to-date status, call [`get_interrupts_updated`](Self::get_interrupts_updated) first.
+  pub fn get_interrupts(&self) -> &InterruptStatus {
+    &self.status
   }
 }
 
@@ -181,6 +218,8 @@ mod tests {
     read_value: u8,
     part_id: u8,
     revision_id: u8,
+    interrupt_status_1: u8,
+    interrupt_status_2: u8,
     pending_read_register: Option<u8>,
   }
 
@@ -192,6 +231,8 @@ mod tests {
         read_value: 0,
         part_id: 0x15,
         revision_id: 0x03,
+        interrupt_status_1: 0,
+        interrupt_status_2: 0,
         pending_read_register: None,
       }
     }
@@ -215,6 +256,8 @@ mod tests {
               self.read_value = match bytes[0] {
                 0xFF => self.part_id,
                 0xFE => self.revision_id,
+                0x00 => self.interrupt_status_1,
+                0x01 => self.interrupt_status_2,
                 _ => 0,
               };
             } else {
@@ -376,6 +419,75 @@ mod tests {
     futures::executor::block_on(sensor.configure(&config)).unwrap();
 
     assert_eq!(sensor.get_revision_id(), Some(0xA5));
+  }
+
+  #[test]
+  fn get_interrupts_returns_initial_cached_status() {
+    let sensor = MAX30105::new(MockI2c::default(), MockDelay);
+
+    let status = sensor.get_interrupts();
+
+    assert!(!status.is_power_ready);
+    assert!(!status.is_proximity_reached);
+    assert!(!status.is_ambient_light_cancellation_overflowed);
+    assert!(!status.is_data_ready);
+    assert!(!status.is_almost_full);
+    assert!(!status.is_temperature_ready);
+  }
+
+  #[test]
+  fn get_interrupts_returns_status_cached_by_updated_read() {
+    futures::executor::block_on(async {
+      let mut sensor = MAX30105::new(
+        MockI2c {
+          interrupt_status_1: 0xF1,
+          interrupt_status_2: 0x02,
+          ..MockI2c::default()
+        },
+        MockDelay,
+      );
+
+      sensor.get_interrupts_updated().await.unwrap();
+      let status = sensor.get_interrupts();
+
+      assert!(status.is_power_ready);
+      assert!(status.is_proximity_reached);
+      assert!(status.is_ambient_light_cancellation_overflowed);
+      assert!(status.is_data_ready);
+      assert!(status.is_almost_full);
+      assert!(status.is_temperature_ready);
+      assert_eq!(
+        sensor.i2c.reads.borrow().as_slice(),
+        [(0x57, 0x00), (0x57, 0x01)]
+      );
+    });
+  }
+
+  #[test]
+  fn get_interrupts_returns_cleared_status_after_updated_read() {
+    futures::executor::block_on(async {
+      let mut sensor = MAX30105::new(
+        MockI2c {
+          interrupt_status_1: 0xF1,
+          interrupt_status_2: 0x02,
+          ..MockI2c::default()
+        },
+        MockDelay,
+      );
+      sensor.get_interrupts_updated().await.unwrap();
+
+      sensor.i2c.interrupt_status_1 = 0;
+      sensor.i2c.interrupt_status_2 = 0;
+      sensor.get_interrupts_updated().await.unwrap();
+      let status = sensor.get_interrupts();
+
+      assert!(!status.is_power_ready);
+      assert!(!status.is_proximity_reached);
+      assert!(!status.is_ambient_light_cancellation_overflowed);
+      assert!(!status.is_data_ready);
+      assert!(!status.is_almost_full);
+      assert!(!status.is_temperature_ready);
+    });
   }
 
   #[test]

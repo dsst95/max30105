@@ -22,9 +22,35 @@ pub(crate) struct InterruptEnable2Register;
 
 impl InterruptStatusRegister {
   const PROXIMITY_POS: u8 = 4;
+  const PROXIMITY_MASK: u8 = 0x01 << Self::PROXIMITY_POS;
   const AMBIENT_LIGHT_CANCELLATION_POS: u8 = 5;
+  const AMBIENT_LIGHT_CANCELLATION_MASK: u8 = 0x01 << Self::AMBIENT_LIGHT_CANCELLATION_POS;
   const DATA_READY_POS: u8 = 6;
+  const DATA_READY_MASK: u8 = 0x01 << Self::DATA_READY_POS;
   const ALMOST_FULL_POS: u8 = 7;
+  const ALMOST_FULL_MASK: u8 = 0x01 << Self::ALMOST_FULL_POS;
+  const POWER_READY_MASK: u8 = 0x01;
+
+  /// Reads interrupt status register 1 and updates the corresponding status flags.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if the status register read fails.
+  pub(crate) async fn get_interrupts<I2C: I2c>(
+    i2c: &mut I2C,
+    status: &mut InterruptStatus,
+  ) -> Result<(), I2C::Error> {
+    let register_value = Self::read(i2c).await?;
+
+    status.is_power_ready = (register_value & Self::POWER_READY_MASK) != 0;
+    status.is_proximity_reached = (register_value & Self::PROXIMITY_MASK) != 0;
+    status.is_ambient_light_cancellation_overflowed =
+      (register_value & Self::AMBIENT_LIGHT_CANCELLATION_MASK) != 0;
+    status.is_data_ready = (register_value & Self::DATA_READY_MASK) != 0;
+    status.is_almost_full = (register_value & Self::ALMOST_FULL_MASK) != 0;
+
+    Ok(())
+  }
 }
 
 impl Register for InterruptStatusRegister {
@@ -34,8 +60,24 @@ impl Register for InterruptStatusRegister {
 impl ReadableRegister for InterruptStatusRegister {}
 
 impl InterruptStatus2Register {
-  const INTERRUPT_VALUES_POS: u8 = 8;
   const TEMPERATURE_READY_POS: u8 = 1;
+  const TEMPERATURE_READY_MASK: u8 = 0x01 << Self::TEMPERATURE_READY_POS;
+
+  /// Reads interrupt status register 2 and updates the temperature-ready flag.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if the status register read fails.
+  pub(crate) async fn get_interrupts<I2C: I2c>(
+    i2c: &mut I2C,
+    status: &mut InterruptStatus,
+  ) -> Result<(), I2C::Error> {
+    let register_value = Self::read(i2c).await?;
+
+    status.is_temperature_ready = (register_value & Self::TEMPERATURE_READY_MASK) != 0;
+
+    Ok(())
+  }
 }
 
 impl Register for InterruptStatus2Register {
@@ -90,32 +132,29 @@ impl ReadWriteRegister for InterruptEnable2Register {
   }
 }
 
-/// Interrupt status conditions reported by the sensor.
-#[repr(u16)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InterruptStatus {
-  /// No interrupt status condition.
-  None = 0x00,
+/// A snapshot of the interrupt conditions reported by the sensor.
+///
+/// Reading the status registers may clear their interrupt flags on the sensor.
+/// Call [`MAX30105::get_interrupts`](crate::max30105::MAX30105::get_interrupts)
+/// to read an updated snapshot.
+pub struct InterruptStatus {
+  /// Whether the power-ready interrupt flag is set.
+  pub is_power_ready: bool,
 
-  /// The sensor has completed its power-on reset.
-  PowerReady = 0x01,
+  /// Whether the proximity interrupt flag is set.
+  pub is_proximity_reached: bool,
 
-  /// The proximity threshold has been reached.
-  Proximity = 0x01 << InterruptStatusRegister::PROXIMITY_POS,
+  /// Whether the ambient-light cancellation overflow interrupt flag is set.
+  pub is_ambient_light_cancellation_overflowed: bool,
 
-  /// An ambient-light cancellation overflow has occurred.
-  AmbientLightCancellation = 0x01 << InterruptStatusRegister::AMBIENT_LIGHT_CANCELLATION_POS,
+  /// Whether the FIFO data-ready interrupt flag is set.
+  pub is_data_ready: bool,
 
-  /// New FIFO data are available.
-  DataReady = 0x01 << InterruptStatusRegister::DATA_READY_POS,
+  /// Whether the FIFO almost-full interrupt flag is set.
+  pub is_almost_full: bool,
 
-  /// The FIFO is almost full.
-  AlmostFull = 0x01 << InterruptStatusRegister::ALMOST_FULL_POS,
-
-  /// A die-temperature conversion is ready.
-  TemperatureReady = 0x01
-    << (InterruptStatus2Register::INTERRUPT_VALUES_POS
-      + InterruptStatus2Register::TEMPERATURE_READY_POS),
+  /// Whether the die-temperature ready interrupt flag is set.
+  pub is_temperature_ready: bool,
 }
 
 /// Interrupt sources that can be enabled on the sensor.
