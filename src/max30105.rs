@@ -70,9 +70,9 @@ impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
   /// # Errors
   ///
   /// Returns an I2C error if reset or any configuration register write fails.
-  pub async fn configure<const N: usize>(
+  pub async fn configure<const N_INT: usize>(
     &mut self,
-    config: &Configuration<N>,
+    config: &Configuration<N_INT>,
   ) -> Result<(), Error<I2C::Error>> {
     let part_id = register::mode::PartIDRegister::read_part_id(&mut self.i2c).await?;
 
@@ -116,6 +116,17 @@ impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
   /// Returns an I2C error if the reset request write fails.
   pub async fn reset(&mut self) -> Result<(), I2C::Error> {
     register::mode::ModeConfigurationRegister::reset(&mut self.i2c, &mut self.delay).await
+  }
+
+  /// Clears the FIFO by resetting its write pointer, overflow counter, and read pointer.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if resetting any of the three FIFO pointer registers fails.
+  pub async fn clear_fifo(&mut self) -> Result<(), I2C::Error> {
+    register::fifo::FIFOWritePointerRegister::write(&mut self.i2c, 0).await?;
+    register::fifo::FIFOOverflowCounterRegister::write(&mut self.i2c, 0).await?;
+    register::fifo::FIFOReadPointerRegister::write(&mut self.i2c, 0).await
   }
 
   /// Places the sensor in shutdown mode.
@@ -334,6 +345,23 @@ mod tests {
         [(0x57, std::vec![0x09, 0x40])]
       );
       assert_eq!(sensor.i2c.reads.borrow().as_slice(), [(0x57, 0x09)]);
+    });
+  }
+
+  #[test]
+  fn clear_fifo_resets_fifo_pointer_registers() {
+    futures::executor::block_on(async {
+      let mut sensor = MAX30105::new(MockI2c::default(), MockDelay);
+
+      sensor.clear_fifo().await.unwrap();
+      assert_eq!(
+        sensor.i2c.writes.borrow().as_slice(),
+        [
+          (0x57, std::vec![0x04, 0x00]),
+          (0x57, std::vec![0x05, 0x00]),
+          (0x57, std::vec![0x06, 0x00]),
+        ]
+      );
     });
   }
 
