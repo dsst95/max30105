@@ -40,14 +40,7 @@ impl InterruptStatusRegister {
     i2c: &mut I2C,
     status: &mut InterruptStatus,
   ) -> Result<(), I2C::Error> {
-    let register_value = Self::read(i2c).await?;
-
-    status.is_power_ready = (register_value & Self::POWER_READY_MASK) != 0;
-    status.is_proximity_reached = (register_value & Self::PROXIMITY_MASK) != 0;
-    status.is_ambient_light_cancellation_overflowed =
-      (register_value & Self::AMBIENT_LIGHT_CANCELLATION_MASK) != 0;
-    status.is_data_ready = (register_value & Self::DATA_READY_MASK) != 0;
-    status.is_almost_full = (register_value & Self::ALMOST_FULL_MASK) != 0;
+    status.interrupts = Self::read(i2c).await?;
 
     Ok(())
   }
@@ -72,9 +65,7 @@ impl InterruptStatus2Register {
     i2c: &mut I2C,
     status: &mut InterruptStatus,
   ) -> Result<(), I2C::Error> {
-    let register_value = Self::read(i2c).await?;
-
-    status.is_temperature_ready = (register_value & Self::TEMPERATURE_READY_MASK) != 0;
+    status.interrupts2 = Self::read(i2c).await?;
 
     Ok(())
   }
@@ -135,26 +126,51 @@ impl ReadWriteRegister for InterruptEnable2Register {
 /// A snapshot of the interrupt conditions reported by the sensor.
 ///
 /// Reading the status registers may clear their interrupt flags on the sensor.
-/// Call [`MAX30105::get_interrupts`](crate::max30105::MAX30105::get_interrupts)
+/// Call [`MAX30105::get_interrupt_status`](crate::max30105::MAX30105::get_interrupt_status)
 /// to read an updated snapshot.
 pub struct InterruptStatus {
-  /// Whether the power-ready interrupt flag is set.
-  pub is_power_ready: bool,
+  pub(super) interrupts: u8,
+  pub(super) interrupts2: u8,
+}
 
-  /// Whether the proximity interrupt flag is set.
-  pub is_proximity_reached: bool,
+impl InterruptStatus {
+  /// Creates a new [`InterruptStatus`] with all flags cleared.
+  pub(crate) fn new() -> Self {
+    Self {
+      interrupts: 0,
+      interrupts2: 0,
+    }
+  }
 
-  /// Whether the ambient-light cancellation overflow interrupt flag is set.
-  pub is_ambient_light_cancellation_overflowed: bool,
+  /// Returns whether the power-ready interrupt flag is set.
+  pub fn is_power_ready(&self) -> bool {
+    (self.interrupts & InterruptStatusRegister::POWER_READY_MASK) != 0
+  }
 
-  /// Whether the FIFO data-ready interrupt flag is set.
-  pub is_data_ready: bool,
+  /// Returns whether the proximity interrupt flag is set.
+  pub fn is_proximity_reached(&self) -> bool {
+    (self.interrupts & InterruptStatusRegister::PROXIMITY_MASK) != 0
+  }
 
-  /// Whether the FIFO almost-full interrupt flag is set.
-  pub is_almost_full: bool,
+  /// Returns whether the ambient-light cancellation overflow interrupt flag is set.
+  pub fn is_ambient_light_cancellation_overflowed(&self) -> bool {
+    (self.interrupts & InterruptStatusRegister::AMBIENT_LIGHT_CANCELLATION_MASK) != 0
+  }
 
-  /// Whether the die-temperature ready interrupt flag is set.
-  pub is_temperature_ready: bool,
+  /// Returns whether the FIFO data-ready interrupt flag is set.
+  pub fn is_data_ready(&self) -> bool {
+    (self.interrupts & InterruptStatusRegister::DATA_READY_MASK) != 0
+  }
+
+  /// Returns whether the FIFO almost-full interrupt flag is set.
+  pub fn is_almost_full(&self) -> bool {
+    (self.interrupts & InterruptStatusRegister::ALMOST_FULL_MASK) != 0
+  }
+
+  /// Returns whether the die-temperature ready interrupt flag is set.
+  pub fn is_temperature_ready(&self) -> bool {
+    (self.interrupts2 & InterruptStatus2Register::TEMPERATURE_READY_MASK) != 0
+  }
 }
 
 /// Interrupt sources that can be enabled on the sensor.

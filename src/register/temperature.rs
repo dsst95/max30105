@@ -4,7 +4,12 @@
 //! recent temperature conversion. Writing the temperature configuration
 //! register starts a conversion.
 
-use crate::register::{ReadableRegister, Register};
+use embedded_hal_async::{delay::DelayNs, i2c::I2c};
+
+use crate::{
+  max30105::Error,
+  register::{HIGH_VALUE, ReadWriteRegister, ReadableRegister, Register, WritableRegister},
+};
 
 /// The die temperature integer register.
 ///
@@ -40,4 +45,32 @@ impl Register for DieTemperatureConfigRegister {
   const ADDRESS: u8 = 0x21;
 }
 
-impl ReadableRegister for DieTemperatureConfigRegister {}
+impl ReadWriteRegister for DieTemperatureConfigRegister {}
+
+impl DieTemperatureConfigRegister {
+  #[inline]
+  pub(crate) async fn start_conversion<I2C: I2c, Delay: DelayNs>(
+    i2c: &mut I2C,
+    delay: &mut Delay,
+    timeout: u8,
+  ) -> Result<(), Error<I2C::Error>> {
+    Self::write(i2c, HIGH_VALUE).await?;
+
+    let mut elapsed = 0;
+    while elapsed < timeout {
+      let config = Self::read(i2c).await?;
+      if (config & HIGH_VALUE) != 0 {
+        break;
+      }
+
+      delay.delay_ms(1).await;
+      elapsed += 1;
+    }
+
+    if elapsed >= timeout {
+      return Err(Error::Timeout);
+    }
+
+    Ok(())
+  }
+}

@@ -2,7 +2,9 @@
 
 use crate::{
   configuration::Configuration,
-  register::{self, ReadWriteRegister, interrupt::InterruptStatus},
+  register::{
+    self, ReadWriteRegister, ReadableRegister, WritableRegister, interrupt::InterruptStatus,
+  },
 };
 use embedded_hal_async::{delay::DelayNs, i2c::I2c};
 
@@ -20,6 +22,9 @@ pub enum Error<E> {
     /// The part ID reported by the device.
     actual: u8,
   },
+
+  /// The sensor did not complete a command within the specified timeout.
+  Timeout,
 }
 
 impl<E> From<E> for Error<E> {
@@ -36,7 +41,6 @@ pub struct MAX30105<I2C: I2c, Delay: DelayNs> {
   pub(crate) i2c: I2C,
   delay: Delay,
   revision_id: Option<u8>,
-  status: InterruptStatus,
 }
 
 impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
@@ -52,14 +56,6 @@ impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
       i2c,
       delay,
       revision_id: None,
-      status: InterruptStatus {
-        is_power_ready: false,
-        is_proximity_reached: false,
-        is_ambient_light_cancellation_overflowed: false,
-        is_data_ready: false,
-        is_almost_full: false,
-        is_temperature_ready: false,
-      },
     }
   }
 
@@ -109,13 +105,23 @@ impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
     Ok(())
   }
 
-  /// Resets the sensor.
+  /// Reads and returns the current interrupt status flags.
+  ///
+  /// The status is read from both interrupt status registers.
   ///
   /// # Errors
   ///
-  /// Returns an I2C error if the reset request write fails.
-  pub async fn reset(&mut self) -> Result<(), I2C::Error> {
-    register::mode::ModeConfigurationRegister::reset(&mut self.i2c, &mut self.delay).await
+  /// Returns an I2C error if reading either interrupt status register fails.
+  pub async fn get_interrupt_status(&mut self) -> Result<InterruptStatus, I2C::Error> {
+    let mut status = InterruptStatus::new();
+
+    register::interrupt::InterruptStatusRegister::get_interrupts(&mut self.i2c, &mut status)
+      .await?;
+
+    register::interrupt::InterruptStatus2Register::get_interrupts(&mut self.i2c, &mut status)
+      .await?;
+
+    Ok(status)
   }
 
   /// Clears the FIFO by resetting its write pointer, overflow counter, and read pointer.
@@ -127,6 +133,50 @@ impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
     register::fifo::FIFOWritePointerRegister::write(&mut self.i2c, 0).await?;
     register::fifo::FIFOOverflowCounterRegister::write(&mut self.i2c, 0).await?;
     register::fifo::FIFOReadPointerRegister::write(&mut self.i2c, 0).await
+  }
+
+  /// Reads the die temperature in degrees Celsius in one shot waiting the timeout for operation to complete.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if reading the temperature registers fails or a timeout error if the conversion does
+  /// not complete within the specified timeout.
+  pub async fn get_temperature_polling(&mut self, timeout: u8) -> Result<f32, Error<I2C::Error>> {
+    register::temperature::DieTemperatureConfigRegister::start_conversion(
+      &mut self.i2c,
+      &mut self.delay,
+      timeout,
+    )
+    .await?;
+
+    let integer = register::temperature::DieTemperatureIntegerRegister::read(&mut self.i2c).await?;
+    let fraction =
+      register::temperature::DieTemperatureFractionRegister::read(&mut self.i2c).await?;
+
+    Ok(integer as f32 + (fraction as f32 / 16.0))
+  }
+
+  /// Reads the die temperature in degrees Fahrenheit in one shot waiting the timeout for operation to complete.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if reading the temperature registers fails or a timeout error if the conversion does
+  /// not complete within the specified timeout.
+  pub async fn get_temperature_fahrenheit_polling(
+    &mut self,
+    timeout: u8,
+  ) -> Result<f32, Error<I2C::Error>> {
+    let temperature = self.get_temperature_polling(timeout).await?;
+    Ok(temperature * 9.0 / 5.0 + 32.0)
+  }
+
+  /// Resets the sensor.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if the reset request write fails.
+  pub async fn reset(&mut self) -> Result<(), I2C::Error> {
+    register::mode::ModeConfigurationRegister::reset(&mut self.i2c, &mut self.delay).await
   }
 
   /// Places the sensor in shutdown mode.
@@ -228,29 +278,22 @@ impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
     self.revision_id
   }
 
-  /// Reads and returns the current interrupt status flags.
-  ///
-  /// The status is read from both interrupt status registers and cached in the
-  /// driver until the next call.
+  /// Returns the current FIFO write pointer value.
   ///
   /// # Errors
   ///
-  /// Returns an I2C error if reading either interrupt status register fails.
-  pub async fn get_interrupts_updated(&mut self) -> Result<&InterruptStatus, I2C::Error> {
-    register::interrupt::InterruptStatusRegister::get_interrupts(&mut self.i2c, &mut self.status)
-      .await?;
-
-    register::interrupt::InterruptStatus2Register::get_interrupts(&mut self.i2c, &mut self.status)
-      .await?;
-
-    Ok(&self.status)
+  /// Returns an I2C error if reading the FIFO write pointer register fails.
+  pub async fn get_write_pointer(&mut self) -> Result<u8, I2C::Error> {
+    register::fifo::FIFOWritePointerRegister::read(&mut self.i2c).await
   }
 
-  /// Returns the cached interrupt status flags.
+  /// Returns the current FIFO overflow counter value.
   ///
-  /// To get the most up-to-date status, call [`get_interrupts_updated`](Self::get_interrupts_updated) first.
-  pub fn get_interrupts(&self) -> &InterruptStatus {
-    &self.status
+  /// # Errors
+  ///
+  /// Returns an I2C error if reading the FIFO read pointer register fails.
+  pub async fn get_read_pointer(&mut self) -> Result<u8, I2C::Error> {
+    register::fifo::FIFOReadPointerRegister::read(&mut self.i2c).await
   }
 }
 
@@ -277,6 +320,9 @@ mod tests {
     revision_id: u8,
     interrupt_status_1: u8,
     interrupt_status_2: u8,
+    temperature_integer: u8,
+    temperature_fraction: u8,
+    temperature_config: u8,
     pending_read_register: Option<u8>,
   }
 
@@ -290,6 +336,9 @@ mod tests {
         revision_id: 0x03,
         interrupt_status_1: 0,
         interrupt_status_2: 0,
+        temperature_integer: 0,
+        temperature_fraction: 0,
+        temperature_config: 0x01,
         pending_read_register: None,
       }
     }
@@ -315,6 +364,9 @@ mod tests {
                 0xFE => self.revision_id,
                 0x00 => self.interrupt_status_1,
                 0x01 => self.interrupt_status_2,
+                0x1F => self.temperature_integer,
+                0x20 => self.temperature_fraction,
+                0x21 => self.temperature_config,
                 _ => 0,
               };
             } else {
@@ -518,49 +570,60 @@ mod tests {
   }
 
   #[test]
-  fn get_interrupts_returns_initial_cached_status() {
-    let sensor = MAX30105::new(MockI2c::default(), MockDelay);
-
-    let status = sensor.get_interrupts();
-
-    assert!(!status.is_power_ready);
-    assert!(!status.is_proximity_reached);
-    assert!(!status.is_ambient_light_cancellation_overflowed);
-    assert!(!status.is_data_ready);
-    assert!(!status.is_almost_full);
-    assert!(!status.is_temperature_ready);
-  }
-
-  #[test]
-  fn get_interrupts_returns_status_cached_by_updated_read() {
+  fn get_temperature_polling_reads_celsius() {
     futures::executor::block_on(async {
       let mut sensor = MAX30105::new(
         MockI2c {
-          interrupt_status_1: 0xF1,
-          interrupt_status_2: 0x02,
+          temperature_integer: 25,
+          temperature_fraction: 8,
           ..MockI2c::default()
         },
         MockDelay,
       );
 
-      sensor.get_interrupts_updated().await.unwrap();
-      let status = sensor.get_interrupts();
+      let temperature = sensor.get_temperature_polling(1).await.unwrap();
 
-      assert!(status.is_power_ready);
-      assert!(status.is_proximity_reached);
-      assert!(status.is_ambient_light_cancellation_overflowed);
-      assert!(status.is_data_ready);
-      assert!(status.is_almost_full);
-      assert!(status.is_temperature_ready);
-      assert_eq!(
-        sensor.i2c.reads.borrow().as_slice(),
-        [(0x57, 0x00), (0x57, 0x01)]
-      );
+      assert!((temperature - 25.5).abs() < 0.001);
     });
   }
 
   #[test]
-  fn get_interrupts_returns_cleared_status_after_updated_read() {
+  fn get_temperature_fahrenheit_polling_reads_fahrenheit() {
+    futures::executor::block_on(async {
+      let mut sensor = MAX30105::new(
+        MockI2c {
+          temperature_integer: 25,
+          temperature_fraction: 8,
+          ..MockI2c::default()
+        },
+        MockDelay,
+      );
+
+      let temperature = sensor.get_temperature_fahrenheit_polling(1).await.unwrap();
+
+      assert!((temperature - 77.9).abs() < 0.001);
+    });
+  }
+
+  #[test]
+  fn get_temperature_polling_times_out_when_conversion_does_not_complete() {
+    futures::executor::block_on(async {
+      let mut sensor = MAX30105::new(
+        MockI2c {
+          temperature_config: 0,
+          ..MockI2c::default()
+        },
+        MockDelay,
+      );
+
+      let result = sensor.get_temperature_polling(1).await;
+
+      assert_eq!(result, Err(Error::Timeout));
+    });
+  }
+
+  #[test]
+  fn get_interrupts_returns_status_from_sensor() {
     futures::executor::block_on(async {
       let mut sensor = MAX30105::new(
         MockI2c {
@@ -570,19 +633,24 @@ mod tests {
         },
         MockDelay,
       );
-      sensor.get_interrupts_updated().await.unwrap();
+      let status_before = sensor.get_interrupt_status().await.unwrap();
 
       sensor.i2c.interrupt_status_1 = 0;
       sensor.i2c.interrupt_status_2 = 0;
-      sensor.get_interrupts_updated().await.unwrap();
-      let status = sensor.get_interrupts();
+      let status = sensor.get_interrupt_status().await.unwrap();
 
-      assert!(!status.is_power_ready);
-      assert!(!status.is_proximity_reached);
-      assert!(!status.is_ambient_light_cancellation_overflowed);
-      assert!(!status.is_data_ready);
-      assert!(!status.is_almost_full);
-      assert!(!status.is_temperature_ready);
+      assert!(status_before.is_power_ready());
+      assert!(status_before.is_proximity_reached());
+      assert!(status_before.is_ambient_light_cancellation_overflowed());
+      assert!(status_before.is_data_ready());
+      assert!(status_before.is_almost_full());
+      assert!(status_before.is_temperature_ready());
+      assert!(!status.is_power_ready());
+      assert!(!status.is_proximity_reached());
+      assert!(!status.is_ambient_light_cancellation_overflowed());
+      assert!(!status.is_data_ready());
+      assert!(!status.is_almost_full());
+      assert!(!status.is_temperature_ready());
     });
   }
 
