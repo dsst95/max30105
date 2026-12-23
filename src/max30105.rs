@@ -41,6 +41,7 @@ pub struct MAX30105<I2C: I2c, Delay: DelayNs> {
   pub(crate) i2c: I2C,
   delay: Delay,
   revision_id: Option<u8>,
+  active_channels: u8,
 }
 
 impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
@@ -56,6 +57,7 @@ impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
       i2c,
       delay,
       revision_id: None,
+      active_channels: 1,
     }
   }
 
@@ -102,6 +104,12 @@ impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
     register::fifo::FIFOOverflowCounterRegister::configure(&mut self.i2c, config).await?;
     register::fifo::FIFOReadPointerRegister::configure(&mut self.i2c, config).await?;
 
+    self.active_channels = match config.mode {
+      register::mode::Mode::ParticleSensingOne => 1,
+      register::mode::Mode::ParticleSensingTwo => 2,
+      register::mode::Mode::Multi => 3,
+    };
+
     Ok(())
   }
 
@@ -135,8 +143,77 @@ impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
     register::fifo::FIFOReadPointerRegister::write(&mut self.i2c, 0).await
   }
 
-  pub async fn read_fifo_data(&mut self, timeout: u8) -> Result<u16, I2C::Error> {
-    todo!()
+  /// Sets the LED source assigned to each of the four FIFO channels.
+  ///
+  /// Enabled slots must be contiguous starting at slot 1. Use
+  /// [`SlotLedMode::None`](register::mode::SlotLedMode::None) for unused trailing
+  /// slots. The data buffer length passed to
+  /// [`read_fifo_data`](Self::read_fifo_data) must be a multiple of the number
+  /// of enabled slots.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if writing the LED-slot registers fails.
+  pub async fn set_channels(
+    &mut self,
+    channels: [register::mode::SlotLedMode; 4],
+  ) -> Result<(), I2C::Error> {
+    use register::mode::SlotLedMode;
+
+    let active_channels = channels
+      .iter()
+      .rposition(|channel| *channel != SlotLedMode::None)
+      .map(|position: usize| position + 1);
+
+    debug_assert!(
+      active_channels.is_some(),
+      "at least one channel must be enabled"
+    );
+
+    let Some(active_channels) = active_channels else {
+      return Ok(());
+    };
+
+    debug_assert!(
+      channels[..active_channels]
+        .iter()
+        .all(|channel| *channel != SlotLedMode::None),
+      "enabled channels must be contiguous starting at slot 1"
+    );
+
+    register::mode::MultiLEDModeControlRegister::set_channels(&mut self.i2c, channels).await?;
+    register::mode::MultiLEDModeControl2Register::set_channels(&mut self.i2c, channels).await?;
+
+    self.active_channels = active_channels as u8;
+
+    Ok(())
+  }
+
+  /// Reads available FIFO samples into `data`.
+  ///
+  /// The buffer is filled in channel-major groups: for each sample, channel
+  /// values are stored consecutively. Its length must be a multiple of the
+  /// configured active channel count.
+  ///
+  /// The returned value is the number of samples read. Pointer wrap-around is
+  /// handled and reads are limited by both the 32-slot FIFO and the supplied
+  /// buffer.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if reading a FIFO pointer or FIFO data fails.
+  pub async fn read_fifo_data(&mut self, data: &mut [u32]) -> Result<u8, I2C::Error> {
+    debug_assert!(
+      data.len().is_multiple_of(usize::from(self.active_channels)),
+      "data buffer length must be a multiple of the active channel count"
+    );
+
+    register::fifo::FIFODataRegister::read_fifo(
+      &mut self.i2c,
+      data,
+      usize::from(self.active_channels),
+    )
+    .await
   }
 
   /// Reads the die temperature in degrees Celsius in one shot waiting the timeout for operation to complete.
@@ -305,7 +382,7 @@ impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
 mod tests {
   use super::*;
   use crate::configuration::Configuration;
-  use core::cell::RefCell;
+  use core::cell::{Cell, RefCell};
   use embedded_hal_async::delay::DelayNs;
   use embedded_hal_async::i2c::{I2c, Operation};
 
@@ -328,6 +405,10 @@ mod tests {
     temperature_fraction: u8,
     temperature_config: u8,
     pending_read_register: Option<u8>,
+    fifo_write_pointer: u8,
+    fifo_read_pointer: u8,
+    fifo_data: RefCell<std::vec::Vec<u8>>,
+    fifo_data_index: Cell<usize>,
   }
 
   impl Default for MockI2c {
@@ -344,6 +425,10 @@ mod tests {
         temperature_fraction: 0,
         temperature_config: 0x01,
         pending_read_register: None,
+        fifo_write_pointer: 0,
+        fifo_read_pointer: 0,
+        fifo_data: RefCell::default(),
+        fifo_data_index: Cell::new(0),
       }
     }
   }
@@ -368,6 +453,8 @@ mod tests {
                 0xFE => self.revision_id,
                 0x00 => self.interrupt_status_1,
                 0x01 => self.interrupt_status_2,
+                0x04 => self.fifo_write_pointer,
+                0x06 => self.fifo_read_pointer,
                 0x1F => self.temperature_integer,
                 0x20 => self.temperature_fraction,
                 0x21 => self.temperature_config,
@@ -378,10 +465,20 @@ mod tests {
             }
           }
           Operation::Read(bytes) => {
-            if let Some(register) = self.pending_read_register.take() {
+            let register = self.pending_read_register.take();
+            if let Some(register) = register {
               self.reads.borrow_mut().push((address, register));
             }
-            bytes.fill(self.read_value);
+            if register == Some(0x07) {
+              let mut index = self.fifo_data_index.get();
+              for byte in bytes.iter_mut() {
+                *byte = self.fifo_data.borrow().get(index).copied().unwrap_or(0);
+                index += 1;
+              }
+              self.fifo_data_index.set(index);
+            } else {
+              bytes.fill(self.read_value);
+            }
           }
         }
       }
@@ -416,6 +513,61 @@ mod tests {
           (0x57, std::vec![0x04, 0x00]),
           (0x57, std::vec![0x05, 0x00]),
           (0x57, std::vec![0x06, 0x00]),
+        ]
+      );
+    });
+  }
+
+  #[test]
+  fn read_fifo_data_handles_pointer_wrap_and_two_channels() {
+    futures::executor::block_on(async {
+      let mut sensor = MAX30105::new(
+        MockI2c {
+          fifo_write_pointer: 3,
+          fifo_read_pointer: 31,
+          fifo_data: RefCell::new(std::vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
+          ..MockI2c::default()
+        },
+        MockDelay,
+      );
+      sensor
+        .set_channels([
+          register::mode::SlotLedMode::Red,
+          register::mode::SlotLedMode::IR,
+          register::mode::SlotLedMode::None,
+          register::mode::SlotLedMode::None,
+        ])
+        .await
+        .unwrap();
+      let mut data = [0u32; 4];
+
+      let samples = sensor.read_fifo_data(&mut data).await.unwrap();
+
+      assert_eq!(samples, 2);
+      assert_eq!(data, [0x00010203, 0x00040506, 0x00070809, 0x000A0B0C]);
+    });
+  }
+
+  #[test]
+  fn set_channels_writes_led_slot_registers() {
+    futures::executor::block_on(async {
+      let mut sensor = MAX30105::new(MockI2c::default(), MockDelay);
+
+      sensor
+        .set_channels([
+          register::mode::SlotLedMode::Red,
+          register::mode::SlotLedMode::IR,
+          register::mode::SlotLedMode::None,
+          register::mode::SlotLedMode::None,
+        ])
+        .await
+        .unwrap();
+
+      assert_eq!(
+        sensor.i2c.writes.borrow().as_slice(),
+        [
+          (0x57, std::vec![0x11, 0x21]),
+          (0x57, std::vec![0x12, 0x00]),
         ]
       );
     });

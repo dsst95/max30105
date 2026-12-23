@@ -79,6 +79,60 @@ impl Register for FIFODataRegister {
 
 impl ReadWriteRegister for FIFODataRegister {}
 
+impl FIFODataRegister {
+  const FIFO_SIZE: u8 = 32;
+
+  /// Reads available FIFO entries into a channel-interleaved data buffer.
+  ///
+  /// The returned value is the number of samples (channel groups) read.
+  pub(crate) async fn read_fifo<I2C: i2c::I2c>(
+    i2c: &mut I2C,
+    data: &mut [u32],
+    channels: usize,
+  ) -> Result<u8, I2C::Error> {
+    if channels == 0 {
+      return Ok(0);
+    }
+
+    let write_pointer = FIFOWritePointerRegister::read(i2c).await?;
+    let read_pointer = FIFOReadPointerRegister::read(i2c).await?;
+    let available_entries = (write_pointer.wrapping_sub(read_pointer)) & 0x1F;
+    let complete_entries = available_entries - (available_entries % channels as u8);
+    let fifo_capacity_samples = Self::FIFO_SIZE / channels as u8;
+    let buffer_capacity_samples = data.len() / channels;
+    let samples = core::cmp::min(
+      core::cmp::min(complete_entries / channels as u8, fifo_capacity_samples),
+      buffer_capacity_samples as u8,
+    );
+
+    if samples == 0 {
+      return Ok(0);
+    }
+
+    let byte_count = usize::from(samples) * channels * 3;
+    let mut batch = [0u8; 32 * 3];
+    i2c
+      .write_read(
+        crate::register::DEVICE_ADDRESS,
+        &[Self::ADDRESS],
+        &mut batch[..byte_count],
+      )
+      .await?;
+
+    for sample in 0..usize::from(samples) {
+      for channel in 0..channels {
+        let offset = (sample * channels + channel) * 3;
+
+        data[sample * channels + channel] = (u32::from(batch[offset]) << 16)
+          | (u32::from(batch[offset + 1]) << 8)
+          | u32::from(batch[offset + 2]);
+      }
+    }
+
+    Ok(samples)
+  }
+}
+
 impl FIFOConfigurationRegister {
   const SAMPLE_AVERAGING_POS: u8 = 5;
   const ROLLOVER_ENABLE_POS: u8 = 4;

@@ -139,8 +139,26 @@ impl ReadWriteRegister for MultiLEDModeControlRegister {
   }
 }
 
+impl MultiLEDModeControlRegister {
+  /// Configures the operating mode and LED slots for the requested assignments.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if the register write fails.
+  pub(crate) async fn set_channels<I2C: I2c>(
+    i2c: &mut I2C,
+    channels: [SlotLedMode; 4],
+  ) -> Result<(), I2C::Error> {
+    let slots_1_2 =
+      ((channels[0] as u8) << Self::SLOT1_POS) | ((channels[1] as u8) << Self::SLOT2_POS);
+    Self::write(i2c, slots_1_2).await?;
+    Ok(())
+  }
+}
+
 impl MultiLEDModeControl2Register {
   const SLOT3_POS: u8 = 0;
+  const SLOT4_POS: u8 = 4;
 }
 
 impl Register for MultiLEDModeControl2Register {
@@ -157,6 +175,23 @@ impl ReadWriteRegister for MultiLEDModeControl2Register {
     } else {
       Ok(())
     }
+  }
+}
+
+impl MultiLEDModeControl2Register {
+  /// Configures the operating mode and LED slots for the requested assignments.
+  ///
+  /// # Errors
+  ///
+  /// Returns an I2C error if the register write fails.
+  pub(crate) async fn set_channels<I2C: I2c>(
+    i2c: &mut I2C,
+    channels: [SlotLedMode; 4],
+  ) -> Result<(), I2C::Error> {
+    let slots_3_4 =
+      ((channels[2] as u8) << Self::SLOT3_POS) | ((channels[3] as u8) << Self::SLOT4_POS);
+    Self::write(i2c, slots_3_4).await?;
+    Ok(())
   }
 }
 
