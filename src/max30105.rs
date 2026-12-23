@@ -135,6 +135,10 @@ impl<I2C: I2c, Delay: DelayNs> MAX30105<I2C, Delay> {
     register::fifo::FIFOReadPointerRegister::write(&mut self.i2c, 0).await
   }
 
+  pub async fn read_fifo_data(&mut self, timeout: u8) -> Result<u16, I2C::Error> {
+    todo!()
+  }
+
   /// Reads the die temperature in degrees Celsius in one shot waiting the timeout for operation to complete.
   ///
   /// # Errors

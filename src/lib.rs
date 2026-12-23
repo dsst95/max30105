@@ -63,8 +63,6 @@
 
 pub mod configuration;
 pub mod max30105;
-pub mod oximetry;
 pub mod register;
 
 pub use max30105::MAX30105;
-pub use oximetry::Oxymetry;
