@@ -10,6 +10,7 @@ keywords = ["embedded", "driver", "sensor", "pulse oximeter", "heart rate", "MAX
 categories = ["embedded", "device-drivers", "no-std"]
 homepage = "https://github.com/dsst95/max30105"
 documentation = "https://docs.rs/max30105"
+rust-version = "1.100"
 
 [dependencies]
 embedded-hal-async = "1.0.0"

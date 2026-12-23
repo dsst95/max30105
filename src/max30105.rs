@@ -565,10 +565,7 @@ mod tests {
 
       assert_eq!(
         sensor.i2c.writes.borrow().as_slice(),
-        [
-          (0x57, std::vec![0x11, 0x21]),
-          (0x57, std::vec![0x12, 0x00]),
-        ]
+        [(0x57, std::vec![0x11, 0x21]), (0x57, std::vec![0x12, 0x00]),]
       );
     });
   }
@@ -659,7 +656,7 @@ mod tests {
   #[test]
   fn configure_writes_expected_register_values() {
     let mut sensor = MAX30105::new(MockI2c::default(), MockDelay);
-    let config = Configuration::<3> {
+    let config = Configuration {
       interrupts: [
         crate::register::interrupt::Interrupt::DataReady,
         crate::register::interrupt::Interrupt::AlmostFull,
@@ -854,7 +851,7 @@ mod tests {
         config.pulse_width,
         crate::register::mode::PulseWidth::Microseconds69
       );
-      assert_eq!(config.pulse_amplitude, 0);
+      assert_eq!(config.pulse_amplitude, 0x24);
 
       let mut sensor = MAX30105::new(MockI2c::default(), MockDelay);
       sensor.configure(&config).await.unwrap();
@@ -867,10 +864,10 @@ mod tests {
           (0x57, std::vec![0x09, 0x02]),
           (0x57, std::vec![0x0A, 0x00]),
           (0x57, std::vec![0x11, 0x01]),
-          (0x57, std::vec![0x0C, 0x00]),
-          (0x57, std::vec![0x0D, 0x00]),
-          (0x57, std::vec![0x0E, 0x00]),
-          (0x57, std::vec![0x10, 0x00]),
+          (0x57, std::vec![0x0C, 0x24]),
+          (0x57, std::vec![0x0D, 0x24]),
+          (0x57, std::vec![0x0E, 0x24]),
+          (0x57, std::vec![0x10, 0x24]),
           (0x57, std::vec![0x02, 0x00]),
           (0x57, std::vec![0x03, 0x00]),
           (0x57, std::vec![0x04, 0x00]),

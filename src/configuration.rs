@@ -9,7 +9,7 @@ use crate::register::{
   mode::{AdcRange, Mode, PulseWidth, SampleRate},
 };
 
-/// Configuration used to initialize or update the MAX30105.
+/// Configuration used to initialize or update the MAX30105 sensor with the specified settings.
 ///
 /// `N_INT` is the number of interrupt sources in [`interrupts`](Configuration::interrupts).
 pub struct Configuration<const N_INT: usize> {
@@ -27,12 +27,12 @@ pub struct Configuration<const N_INT: usize> {
   ///
   /// The selected mode determines how the FIFO LED slots are populated:
   ///
-  /// * `ParticleSensingOne` uses LED 1 (red) in slot 1.
-  /// * `ParticleSensingTwo` uses LED 1 (red) in slot 1 and LED 2 (IR) in slot 2.
-  /// * `ParticleSensingThree` uses LED 1 (red), LED 2 (IR), and LED 3 (green)
+  /// * [`ParticleSensingOne`](Mode::ParticleSensingOne) uses LED 1 (red) in slot 1.
+  /// * [`ParticleSensingTwo`](Mode::ParticleSensingTwo) uses LED 1 (red) in slot 1 and LED 2 (IR) in slot 2.
+  /// * [`Multi`](Mode::Multi) uses LED 1 (red), LED 2 (IR), and LED 3 (green)
   ///   in slots 1--3, respectively.
   ///
-  /// Slots that are not used by the selected mode are disabled. `pulse_amplitude`
+  /// Slots that are not used by the selected mode are disabled. [`pulse_amplitude`](Configuration::pulse_amplitude)
   /// is applied to every enabled LED slot; it is not a per-slot amplitude setting.
   /// Consult the datasheet for the exact register mapping and time-slot behavior,
   /// as multi-LED mode can differ from these particle-sensing configurations.
@@ -54,9 +54,10 @@ pub struct Configuration<const N_INT: usize> {
 impl Configuration<0> {
   /// Creates a default configuration with no interrupts enabled.
   ///
-  /// The defaults disable FIFO averaging and rollover, select particle-sensing
-  /// mode, use the 2048 ADC range, 50 samples per second, a 69 microsecond
-  /// pulse width, and a zero pulse amplitude.
+  /// The defaults disable FIFO averaging and rollover, select single-LED
+  /// particle sensing (LED 1/red), use the 2048 ADC range, 50 samples per
+  /// second, a 69 microsecond pulse width, and a `0x24` pulse amplitude for
+  /// the enabled LED.
   pub const fn default() -> Self {
     Self {
       interrupts: [Interrupt::None; 0],
@@ -66,7 +67,7 @@ impl Configuration<0> {
       adc_range: AdcRange::Range2048,
       sample_rate: SampleRate::SamplesPerSecond50,
       pulse_width: PulseWidth::Microseconds69,
-      pulse_amplitude: 0x00,
+      pulse_amplitude: 0x24,
     }
   }
 }

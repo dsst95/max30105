@@ -1,9 +1,8 @@
 //! Device register definitions and I2C register-access helpers.
 //!
-//! Registers are represented by marker types that implement one or more of
-//! [`Register`], [`ReadableRegister`], [`WritableRegister`], and
-//! [`ReadWriteRegister`]. The sensor is accessed at the fixed I2C address
-//! defined by [`DEVICE_ADDRESS`].
+//! Public submodules contain configuration and status types used by the
+//! [`MAX30105`](crate::MAX30105) driver. Register access implementation details
+//! are internal to the crate.
 
 use crate::configuration::Configuration;
 use embedded_hal_async::i2c::I2c;
@@ -106,7 +105,7 @@ pub(crate) const LOW_VALUE: u8 = 0x00;
 pub(crate) const HIGH_VALUE: u8 = 0x01;
 
 /// LED pulse-amplitude registers.
-pub mod amplitude;
+pub(crate) mod amplitude;
 
 /// FIFO registers and their configuration enums.
 pub mod fifo;
@@ -118,7 +117,7 @@ pub mod interrupt;
 pub mod mode;
 
 /// Proximity registers.
-pub mod proximity;
+pub(crate) mod proximity;
 
 /// Temperature registers.
-pub mod temperature;
+pub(crate) mod temperature;
