@@ -5,6 +5,8 @@ on:
     branches: [ "master" ]
   pull_request:
     branches: [ "master" ]
+  schedule:
+    - cron: "0 3 * * *"
 
 env:
   CARGO_TERM_COLOR: always
@@ -18,13 +20,19 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@cargo-llvm-cov
+        uses: taiki-e/install-action@ada35d8ac753b74491b0587357e6c4c336815a93 # cargo-llvm-cov
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@8f6a02b78a10cd2ed0997ba37a3ac7b0a14bc431 # cargo-deny
+
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@094b90c113e58402d6634fc177a20c8eb14cd320 # cargo-audit
 
       - name: Build
         run: cargo build --verbose
@@ -32,14 +40,25 @@ jobs:
       - name: Lint
         run: cargo clippy --all-targets --all-features -- -D warnings
 
+      - name: Check for documentation
+        run: RUSTDOCFLAGS='--deny warnings' cargo doc --all-features
+
       - name: Run tests
         run: cargo test --verbose
 
+      - name: Check dependency policies
+        run: cargo deny check
+
+      - name: Audit dependencies
+        run: cargo audit
+
       - name: Generate code coverage
+        if: github.event_name != 'schedule'
         run: cargo llvm-cov --all-features --workspace --lcov --output-path lcov.info
 
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v5
+        if: github.event_name != 'schedule'
+        uses: codecov/codecov-action@04b047e8bb82a0c002c8312c1c880fbc6a999d45 # v5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: lcov.info

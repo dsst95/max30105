@@ -1,8 +1,8 @@
 [package]
 name = "max30105"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
-license = "GNU General Public License v3.0"
+license = "GPL-3.0-or-later"
 authors = ["Dennis Stumm"]
 description = "Driver for the MAX30105 pulse oximeter and heart-rate sensor"
 readme = "README.md"
@@ -10,9 +10,13 @@ keywords = ["embedded", "driver", "sensor", "pulse oximeter", "heart rate", "MAX
 categories = ["embedded", "device-drivers", "no-std"]
 homepage = "https://github.com/dsst95/max30105"
 documentation = "https://docs.rs/max30105"
+rust-version = "1.100"
 
 [dependencies]
 embedded-hal-async = "1.0.0"
 
 [dev-dependencies]
 futures = "0.3"
+
+[lints.cargo]
+unused_dependencies = "deny"

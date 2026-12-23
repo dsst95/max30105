@@ -1,0 +1,18 @@
+{
+  "rust-analyzer.runnables.test.overrideCommand": [
+    "cargo",
+    "llvm-cov",
+    "--lcov",
+    "--output-path",
+    "target/lcov.info",
+    "--package",
+    "${package}",
+    "${target_arg}",
+    "${target}",
+    "--",
+    "${executable_args}"
+  ],
+  "coverage-gutters.coverageReportFileName": "target/lcov.info",
+  "coverage-gutters.showLineCoverage": true,
+  "coverage-gutters.showRulerCoverage": true
+}
