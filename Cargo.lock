@@ -107,7 +107,7 @@ dependencies = [
 
 [[package]]
 name = "max30105"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "embedded-hal-async",
  "futures",

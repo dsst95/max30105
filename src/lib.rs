@@ -1,7 +1,7 @@
 #![warn(missing_docs)]
 #![cfg_attr(not(test), no_std)]
 
-//! This is an asynchronous, `no_std` Rust driver for the
+//! This is an asynchronous, `no_std::no-alloc` Rust driver for the
 //! [MAX30105](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX30105.pdf) optical particle sensor,
 //! built on [embedded-hal-async](https://crates.io/crates/embedded-hal-async) and therefore the driver is platform independent.
 //!

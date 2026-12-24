@@ -8,7 +8,7 @@
 
 # Rust based driver for the MAX30105 sensor
 
-This is an asynchronous, `no_std` Rust driver for the [MAX30105](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX30105.pdf) optical particle sensor,
+This is an asynchronous, `no_std::no-alloc` Rust driver for the [MAX30105](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX30105.pdf) optical particle sensor,
 built on [embedded-hal-async](https://docs.rs/embedded-hal-async/latest/embedded_hal_async/) and therefore the driver is platform independent.
 
 The driver supports sensor configuration, FIFO reads, interrupt status
@@ -21,7 +21,7 @@ Add the crate and an [embedded-hal-async](https://docs.rs/embedded-hal-async/lat
 ```toml
 [dependencies]
 embedded-hal-async = "1"
-max30105 = "1.0.6"
+max30105 = "1.0.7"
 ```
 
 Create the driver with the application's I2C bus and delay provider, then
