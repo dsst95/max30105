@@ -21,7 +21,7 @@ Add the crate and an [embedded-hal-async](https://docs.rs/embedded-hal-async/lat
 ```toml
 [dependencies]
 embedded-hal-async = "1"
-max30105 = "1.0.2"
+max30105 = "1.0.3"
 ```
 
 Create the driver with the application's I2C bus and delay provider, then
