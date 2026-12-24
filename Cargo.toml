@@ -1,12 +1,12 @@
 [package]
 name = "max30105"
-version = "1.0.5"
+version = "1.0.6"
 edition = "2024"
 license = "GPL-3.0-or-later"
 authors = ["Dennis Stumm"]
 description = "Driver for the MAX30105 pulse oximeter and heart-rate sensor"
 readme = "README.md"
-keywords = ["embedded", "driver", "sensor", "pulse oximeter", "heart rate", "MAX30105"]
+keywords = ["embedded", "driver", "sensor", "MAX30105"]
 categories = ["embedded", "device-drivers", "no-std"]
 homepage = "https://github.com/dsst95/max30105"
 documentation = "https://docs.rs/max30105"
